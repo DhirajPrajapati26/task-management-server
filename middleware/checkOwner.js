@@ -7,8 +7,8 @@ const checkOwner = async (req, res, next) => {
     if (!task) return res.status(404).json({ message: "Task not found" });
 
     if (
-      task.assignedTo.toString() !== req.user.id &&
-      req.user.role != "admin"
+      task.assignedTo?.toString() !== req.user.id &&
+      req.user.role !== "admin"
     ) {
       return res.status(403).json({ message: "Not authorized" });
     }

@@ -1,8 +1,10 @@
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
+import http from "http";
 import conn from "./config/db.js";
 import cookieParser from "cookie-parser";
+import { initSocket } from "./config/socket.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -25,10 +27,9 @@ app.use("/api/auth", authRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/users", userRoutes);
 
-app.get("/", (req, res) => {
-  res.send("Hello ");
-});
+const server = http.createServer(app);
+initSocket(server);
 
-app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`app is listening at ${PORT}`);
 });

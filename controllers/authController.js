@@ -4,7 +4,7 @@ import User from "../models/User.js";
 
 export const signup = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { name, email, password } = req.body;
 
     if (!email || !password)
       return res
@@ -17,10 +17,11 @@ export const signup = async (req, res) => {
 
     const hashedPass = await bcrypt.hash(password, 10);
 
-    const user = new User({
+    const user = await User.create({
+      name: name || "",
       email,
       password: hashedPass,
-      role: "user",
+      // role,
     });
 
     await user.save();
@@ -50,7 +51,7 @@ export const signup = async (req, res) => {
 
 export const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { name, email, password } = req.body;
 
     if (!email || !password)
       return res
@@ -64,7 +65,7 @@ export const login = async (req, res) => {
     if (!ok) return res.status(401).json({ message: "Invalid password" });
 
     const token = jwt.sign(
-      { id: user._id, role: user.role, email: user.email },
+      { id: user._id, name: user.name, role: user.role, email: user.email },
       process.env.JWT_SECRET,
       { expiresIn: "1h" },
     );
@@ -78,7 +79,12 @@ export const login = async (req, res) => {
 
     res.json({
       message: "Logged in successfully",
-      user: { email: user.email, role: user.role },
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
     });
   } catch (error) {
     console.log("Error logging in ", error);
@@ -107,5 +113,48 @@ export const me = async (req, res) => {
     res.json(user);
   } catch (error) {
     res.status(500).json({ message: "Server error" });
+  }
+};
+
+export const updateProfile = async (req, res) => {
+  try {
+    const { name, email } = req.body;
+
+    if (!email || !email.trim()) {
+      return res.status(400).json({ message: "Email is required." });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Prevent using an email that already belongs to another user
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+      _id: { $ne: req.user.id },
+    });
+
+    if (existingUser) {
+      return res.status(400).json({ message: "Email is already in use." });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user.id,
+      {
+        name: name ? name.trim() : "",
+        email: normalizedEmail,
+      },
+      { new: true, runValidators: true },
+    ).select("-password");
+
+    if (!updatedUser) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    res.status(200).json({
+      message: "Profile updated successfully.",
+      user: updatedUser,
+    });
+  } catch (err) {
+    console.error("Update profile error:", err);
+    res.status(500).json({ message: "Failed to update profile." });
   }
 };

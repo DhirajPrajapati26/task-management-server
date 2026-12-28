@@ -1,4 +1,5 @@
 import Task from "../models/Task.js";
+import { getIO } from "../config/socket.js";
 
 export const create = async (req, res) => {
   try {
@@ -9,20 +10,30 @@ export const create = async (req, res) => {
     if (req.user.role === "admin" && assignedTo) {
       finalAssignedTo = assignedTo;
     }
+
     const task = await Task.create({
       title,
-      description,
-      priority,
+      description: description || "",
+      priority: priority || "Medium",
       dueDate,
       assignedTo: finalAssignedTo,
       userId: req.user.id,
     });
-    // console.log(task);
+
+    await task.populate("assignedTo", "name email role");
+
+    // Emit live event to the assigned user and all admins
+    const io = getIO();
+    const assignedUserId = task.assignedTo._id
+      ? task.assignedTo._id.toString()
+      : task.assignedTo.toString();
+
+    io.to(assignedUserId).emit("taskCreated", task);
+    io.to("admins").emit("taskCreated", task);
 
     res.status(201).json(task);
   } catch (error) {
     console.log(error);
-
     res.status(500).json({ message: "Failed to create task" });
   }
 };
@@ -31,7 +42,9 @@ export const get = async (req, res) => {
   try {
     let tasks;
     if (req.user.role === "admin") {
-      tasks = await Task.find().populate("assignedTo", "email role");
+      tasks = await Task.find()
+        .populate("assignedTo", "name email role")
+        .sort({ createdAt: -1 });
     } else {
       tasks = await Task.find({ assignedTo: req.user.id }).populate(
         "assignedTo",
@@ -60,20 +73,29 @@ export const updateStatus = async (req, res) => {
   try {
     const { status } = req.body;
 
-    if (!["pending", "in-progress", "completed"].includes(status)) {
-      return res.status(400).json({ message: "Invalid status " });
+    if (!["Pending", "In Progress", "Completed"].includes(status)) {
+      return res.status(400).json({ message: "Invalid status" });
     }
 
     const task = await Task.findByIdAndUpdate(
       req.params.id,
       { status },
       { new: true },
-    );
+    ).populate("assignedTo", "name email role");
+
     if (!task) {
       return res.status(404).json({ message: "Task not found" });
     }
 
-    res.json(task);
+    const io = getIO();
+
+    console.log(
+      "Clients in admins room:",
+      io.sockets.adapter.rooms.get("admins")?.size || 0,
+    );
+    io.to("admins").emit("taskStatusUpdated", task);
+
+    res.json({ message: "Status updated successfully", task });
   } catch (error) {
     console.log(error);
     res.status(500).json({ message: "Failed to update status" });
